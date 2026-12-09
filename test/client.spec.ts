@@ -16,28 +16,85 @@ import * as mockAxios from 'axios';
 
 const axios = mockAxios as any;
 
+function createAxiosInstanceMock() {
+  return {
+    request: jest.fn(),
+    defaults: { headers: { common: {} as { [key: string]: string } } },
+    interceptors: {
+      request: { use: jest.fn() },
+      response: { use: jest.fn() },
+    },
+  };
+}
+
 describe('RestAPI >', () => {
   let restApi: IRemoteAPI;
+  let axiosInstance: ReturnType<typeof createAxiosInstanceMock>;
 
   beforeEach(() => {
-    restApi = WorkspaceClient.getRestApi();
     jest.resetAllMocks();
+    axiosInstance = createAxiosInstanceMock();
+    axios.create.mockReturnValue(axiosInstance);
+    restApi = WorkspaceClient.getRestApi();
   });
 
   afterEach(() => {
     // no-op
   });
 
+  describe('credential scoping >', () => {
+    it('should never hand out the global axios singleton', () => {
+      WorkspaceClient.getRestApi({ userToken: 'user-token' });
+      expect(axios.create).toHaveBeenCalled();
+    });
+
+    it('should keep userToken off the global axios defaults', () => {
+      WorkspaceClient.getRestApi({ userToken: 'user-token' });
+
+      expect(axiosInstance.defaults.headers.common['Authorization']).toEqual('Bearer user-token');
+      expect(axios.defaults?.headers?.common?.['Authorization']).toBeUndefined();
+    });
+
+    it('should keep machineToken off the global axios defaults', () => {
+      WorkspaceClient.getRestApi({ machineToken: 'machine-token' });
+
+      expect(axiosInstance.defaults.headers.common['Authorization']).toEqual(
+        'Bearer machine-token',
+      );
+      expect(axios.defaults?.headers?.common?.['Authorization']).toBeUndefined();
+    });
+
+    it('should keep custom headers off the global axios defaults', () => {
+      WorkspaceClient.getRestApi({ headers: { 'X-Custom': 'secret' } });
+
+      expect(axiosInstance.defaults.headers.common['X-Custom']).toEqual('secret');
+      expect(axios.defaults?.headers?.common?.['X-Custom']).toBeUndefined();
+    });
+
+    it('should not leak one caller credentials into another client', () => {
+      WorkspaceClient.getRestApi({ userToken: 'first-token' });
+
+      const secondInstance = createAxiosInstanceMock();
+      axios.create.mockReturnValue(secondInstance);
+      axios.create.mockClear();
+      WorkspaceClient.getRestApi();
+
+      expect(axios.create).toHaveBeenCalledTimes(1);
+      expect(secondInstance.defaults.headers.common['Authorization']).toBeUndefined();
+      expect(axios.defaults?.headers?.common?.['Authorization']).toBeUndefined();
+    });
+  });
+
   it('dummy test', async () => {
-    axios.request.mockImplementationOnce(() =>
+    axiosInstance.request.mockImplementationOnce(() =>
       Promise.resolve({
         status: 200,
         data: 'Hello',
       }),
     );
     await restApi.getAll();
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'GET',
       url: '/workspace',
@@ -45,7 +102,7 @@ describe('RestAPI >', () => {
   });
 
   it('should receive all user preferences', async () => {
-    axios.request.mockImplementationOnce(() =>
+    axiosInstance.request.mockImplementationOnce(() =>
       Promise.resolve({
         status: 200,
         data: { key1: 'value', key2: 5 },
@@ -53,8 +110,8 @@ describe('RestAPI >', () => {
     );
     const preferences = await restApi.getUserPreferences();
 
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'GET',
       url: '/preferences',
@@ -71,13 +128,13 @@ describe('RestAPI >', () => {
     const kubernetesNamespaces = [
       { name: 'che-che', attributes: { phase: 'Active', default: 'true' } },
     ];
-    axios.request.mockImplementationOnce(() =>
+    axiosInstance.request.mockImplementationOnce(() =>
       Promise.resolve({ status: 200, data: kubernetesNamespaces }),
     );
     const namespaces = await restApi.getKubernetesNamespace();
 
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'GET',
       url: `/kubernetes/namespace`,
@@ -90,13 +147,13 @@ describe('RestAPI >', () => {
       name: 'che-che',
       attributes: { phase: 'Active', default: 'true' },
     };
-    axios.request.mockImplementationOnce(() =>
+    axiosInstance.request.mockImplementationOnce(() =>
       Promise.resolve({ status: 200, data: kubernetesNamespace }),
     );
     const namespace = await restApi.provisionKubernetesNamespace();
 
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'POST',
       url: `/kubernetes/namespace/provision`,
@@ -173,11 +230,13 @@ describe('RestAPI >', () => {
       email: 'johndoe@test.com',
       userId: 'john-doe-id',
     };
-    axios.request.mockImplementationOnce(() => Promise.resolve({ status: 200, data: userProfile }));
+    axiosInstance.request.mockImplementationOnce(() =>
+      Promise.resolve({ status: 200, data: userProfile }),
+    );
     const schema = await restApi.getCurrentUserProfile();
 
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'GET',
       url: '/profile',
@@ -190,11 +249,11 @@ describe('RestAPI >', () => {
     const overrideParams = {
       'override.metadata.generateName': 'testPrefix',
     };
-    axios.request.mockImplementationOnce(() => Promise.resolve({ status: 200, data: {} }));
+    axiosInstance.request.mockImplementationOnce(() => Promise.resolve({ status: 200, data: {} }));
     await restApi.getFactoryResolver(url, overrideParams);
 
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'POST',
       url: '/factory/resolver/',
@@ -203,11 +262,11 @@ describe('RestAPI >', () => {
   });
 
   it('should call refresh factory token', async () => {
-    axios.request.mockImplementationOnce(() => Promise.resolve({ status: 200 }));
+    axiosInstance.request.mockImplementationOnce(() => Promise.resolve({ status: 200 }));
     await restApi.refreshFactoryOauthToken('http://test-location');
 
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'POST',
       url: '/factory/token/refresh?url=http://test-location',
@@ -215,11 +274,11 @@ describe('RestAPI >', () => {
   });
 
   it('should call refresh factory token', async () => {
-    axios.request.mockImplementationOnce(() => Promise.resolve({ status: 200 }));
+    axiosInstance.request.mockImplementationOnce(() => Promise.resolve({ status: 200 }));
     await restApi.deleteOAuthToken('test_token_hgjhkvkjjhmbm');
 
-    expect(axios.request).toHaveBeenCalledTimes(1);
-    expect(axios.request).toHaveBeenCalledWith({
+    expect(axiosInstance.request).toHaveBeenCalledTimes(1);
+    expect(axiosInstance.request).toHaveBeenCalledWith({
       baseURL: '/api',
       method: 'DELETE',
       url: '/oauth/token?oauth_provider=test_token_hgjhkvkjjhmbm',
