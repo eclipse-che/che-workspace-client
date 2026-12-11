@@ -44,12 +44,12 @@ export default class WorkspaceClient {
       baseUrl = baseUrl.substr(0, baseUrl.length - 1);
     }
 
-    const axios = this.createAxiosInstance(config);
+    const axiosInstance = this.createAxiosInstance(config);
 
     if (config.headers) {
       for (const key in config.headers) {
         if (config.headers?.[key]) {
-          axios.defaults.headers.common[key] = config.headers[key];
+          axiosInstance.defaults.headers.common[key] = config.headers[key];
         }
       }
     }
@@ -57,17 +57,29 @@ export default class WorkspaceClient {
     const token = config.userToken ? config.userToken : config.machineToken;
     if (token) {
       const header = 'Authorization';
-      axios.defaults.headers.common[header] = `Bearer ${token}`;
+      axiosInstance.defaults.headers.common[header] = `Bearer ${token}`;
     }
 
-    const resources = new Resources(axios, baseUrl);
+    const resources = new Resources(axiosInstance, baseUrl);
     return new RemoteAPI(resources);
   }
 
+  /**
+   * Always returns a dedicated axios instance, never the global `axios` singleton.
+   * `getRestApi()` writes the caller's credentials into the returned instance's
+   * `defaults.headers.common`; returning the singleton would make those credentials
+   * ambient for every axios request in the process, including requests to
+   * third-party origins made by the consuming application or its dependencies.
+   */
   private static createAxiosInstance(config: IRestAPIConfig): AxiosInstance {
+    const axiosInstance = axios.create(this.getAxiosRequestConfig(config));
+    this.addLogInterceptorsIfEnabled(axiosInstance, config);
+    return axiosInstance;
+  }
+
+  private static getAxiosRequestConfig(config: IRestAPIConfig): AxiosRequestConfig {
     if (!this.isItNode()) {
-      this.addLogInterceptorsIfEnabled(axios, config);
-      return axios;
+      return {};
     }
 
     const certificateAuthority = this.getCertificateAuthority(config);
@@ -75,7 +87,7 @@ export default class WorkspaceClient {
     if (proxyUrl && proxyUrl !== '' && config.baseUrl) {
       const parsedBaseUrl = url.parse(config.baseUrl);
       if (parsedBaseUrl.hostname && this.shouldProxy(parsedBaseUrl.hostname)) {
-        const axiosRequestConfig: AxiosRequestConfig | undefined = {
+        const axiosRequestConfig: AxiosRequestConfig = {
           proxy: false,
         };
         const parsedProxyUrl = url.parse(proxyUrl);
@@ -102,22 +114,17 @@ export default class WorkspaceClient {
         } else {
           axiosRequestConfig.httpAgent = proxyIsHttps ? httpOverHttpsAgent : httpOverHttpAgent;
         }
-        const axiosInstance = axios.create(axiosRequestConfig);
-        this.addLogInterceptorsIfEnabled(axiosInstance, config);
-        return axiosInstance;
+        return axiosRequestConfig;
       }
     }
     if (certificateAuthority) {
-      const axiosInstance = axios.create({
+      return {
         httpsAgent: new https.Agent({
           ca: certificateAuthority,
         }),
-      });
-      this.addLogInterceptorsIfEnabled(axiosInstance, config);
-      return axiosInstance;
+      };
     }
-    this.addLogInterceptorsIfEnabled(axios, config);
-    return axios;
+    return {};
   }
 
   private static isItNode() {
