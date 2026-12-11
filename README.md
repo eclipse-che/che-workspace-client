@@ -1,3 +1,5 @@
+#THIS REPOSITORY HAS BEEN ARCHIVED. SEE: https://gitlab.eclipse.org/eclipsefdn/helpdesk/-/work_items/8173
+
 # Workspace client
 
 This is a client for workspace REST API and workspace master JSON-RPC API interactions.
