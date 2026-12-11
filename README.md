@@ -1,4 +1,4 @@
-#THIS REPOSITORY HAS BEEN ARCHIVED. SEE: https://gitlab.eclipse.org/eclipsefdn/helpdesk/-/work_items/8173
+# THIS REPOSITORY HAS BEEN ARCHIVED. SEE: https://gitlab.eclipse.org/eclipsefdn/helpdesk/-/work_items/8173
 
 # Workspace client
 
