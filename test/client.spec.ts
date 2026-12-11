@@ -85,6 +85,41 @@ describe('RestAPI >', () => {
     });
   });
 
+  describe('log interceptor scoping >', () => {
+    it('should scope log interceptors to the created instance', () => {
+      WorkspaceClient.getRestApi({ loggingEnabled: true });
+
+      expect(axiosInstance.interceptors.request.use).toHaveBeenCalledTimes(1);
+      expect(axiosInstance.interceptors.response.use).toHaveBeenCalledTimes(1);
+      expect(axios.interceptors.request.use).not.toHaveBeenCalled();
+      expect(axios.interceptors.response.use).not.toHaveBeenCalled();
+    });
+
+    it('should not attach log interceptors when logging is disabled', () => {
+      WorkspaceClient.getRestApi();
+
+      expect(axiosInstance.interceptors.request.use).not.toHaveBeenCalled();
+      expect(axiosInstance.interceptors.response.use).not.toHaveBeenCalled();
+    });
+
+    it('should not accumulate log interceptors across clients', () => {
+      WorkspaceClient.getRestApi({ loggingEnabled: true });
+
+      const secondInstance = createAxiosInstanceMock();
+      axios.create.mockReturnValue(secondInstance);
+      WorkspaceClient.getRestApi({ loggingEnabled: true });
+
+      // each client gets exactly one pair, on its own instance
+      expect(axiosInstance.interceptors.request.use).toHaveBeenCalledTimes(1);
+      expect(axiosInstance.interceptors.response.use).toHaveBeenCalledTimes(1);
+      expect(secondInstance.interceptors.request.use).toHaveBeenCalledTimes(1);
+      expect(secondInstance.interceptors.response.use).toHaveBeenCalledTimes(1);
+      // and the singleton count does not grow
+      expect(axios.interceptors.request.use).not.toHaveBeenCalled();
+      expect(axios.interceptors.response.use).not.toHaveBeenCalled();
+    });
+  });
+
   it('dummy test', async () => {
     axiosInstance.request.mockImplementationOnce(() =>
       Promise.resolve({
